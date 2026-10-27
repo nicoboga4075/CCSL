@@ -10,13 +10,13 @@ It shows, on several lines: the model and its plan, fast mode, the folder, the g
 
 ## Install
 
-1. Clone the repository.
-2. In `~/.claude/settings.json`:
+1. Clone the repository, for instance into `~/.claude/ccsl`: `git clone https://github.com/nicoboga4075/CCSL.git ~/.claude/ccsl`.
+2. In `~/.claude/settings.json` (this setup clones it at `~/.claude/ccsl`):
 
    ```json
    "statusLine": {
      "type": "command",
-     "command": "bash /path/to/CCSL/statusline-command.sh",
+     "command": "bash ~/.claude/ccsl/statusline-command.sh",
      "refreshInterval": 60
    }
    ```
