@@ -23,6 +23,26 @@ It shows, on several lines: the model and its plan, fast mode, the folder, the g
 
 3. Optional: copy `statusline-accounts.example.json` to `~/.claude/statusline-accounts.json` and set the plan of each account (`{"<site>": {"plan": "...", "until": "<ISO date>", "then": "..."}}`; a plan with an `until` date gives way to its `then` plan once that date has passed). That file stays out of the repository.
 
+## Keep `/statusline` away from the default script
+
+`/statusline` hands the work to the built-in `statusline-setup` agent, which writes `~/.claude/statusline-command.sh` and points `statusLine` back at it, leaving this repository out. Two deny rules in `~/.claude/settings.json` stop that:
+
+```json
+"permissions": {
+  "deny": [
+    "Agent(statusline-setup)",
+    "Edit(~/.claude/statusline-command.sh)"
+  ]
+}
+```
+
+| Rule | What it blocks |
+|---|---|
+| `Agent(statusline-setup)` | The agent of `/statusline`, so Claude edits `statusline-command.sh` of this repository instead |
+| `Edit(~/.claude/statusline-command.sh)` | Creating or editing the default script, with the Edit and Write tools and with Bash commands or redirections that name it |
+
+A line in `~/.claude/CLAUDE.md` says the same to every session: the status line lives in this repository, `statusLine` keeps pointing here, and changes are made, tested and committed here. Remove both rules to go back to the default behaviour.
+
 ## Test
 
 ```bash
