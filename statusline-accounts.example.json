@@ -1,0 +1,28 @@
+{
+  "github": {
+    "plan": "Free"
+  },
+  "gitlab": {
+    "plan": "Free"
+  },
+  "linkedin": {
+    "plan": "Premium Career",
+    "until": "2026-10-21T22:36",
+    "then": "Free"
+  },
+  "beacons": {
+    "plan": "Free"
+  },
+  "calendly": {
+    "plan": "Free"
+  },
+  "netlify": {
+    "plan": "Free"
+  },
+  "sonar": {
+    "plan": "Free"
+  },
+  "snyk": {
+    "plan": "Free"
+  }
+}
