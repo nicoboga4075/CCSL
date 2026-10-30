@@ -479,12 +479,28 @@ if [ -n "$branch" ]; then
   web() { printf '%s\n' "$remotes" | grep -m1 "$1" | sed -E 's#^git@([^:]+):#https://\1/#; s#^ssh://git@#https://#; s#\.git$##'; }
   gh_url=$(web 'github\.com'); gl_url=$(web 'gitlab\.com')
   head_sha=$(GIT_OPTIONAL_LOCKS=0 git -C "$dir" rev-parse HEAD 2>/dev/null)
-  # Green ✓ when a remote that fetches from or pushes to that host had the local commit on this branch at its last fetch or push (origin pushes to both hosts, github and gitlab one each), red ✗ otherwise
+  # Per host, the best state among the remotes that fetch from or push to it (origin pushes to both hosts, github and gitlab one each), at their last fetch or push: green ✓ when one has the local commit, yellow ↑N when the host is only N local commits behind (they are not pushed yet, what it has is fine), cyan ↓N when the local branch is N commits behind it, red ✗ when the two diverged or the host has no such branch
   host_state() {
+    local r ref best="" ahead behind
     for r in $(GIT_OPTIONAL_LOCKS=0 git -C "$dir" remote -v 2>/dev/null | awk -v h="$1" '$2 ~ h { print $1 }' | sort -u); do
-      [ "$(GIT_OPTIONAL_LOCKS=0 git -C "$dir" rev-parse "refs/remotes/$r/$branch" 2>/dev/null)" = "$head_sha" ] && { printf '\033[92m✓\033[0m'; return; }
+      ref=$(GIT_OPTIONAL_LOCKS=0 git -C "$dir" rev-parse -q --verify "refs/remotes/$r/$branch" 2>/dev/null) || continue
+      [ "$ref" = "$head_sha" ] && { printf '[92m✓[0m'; return; }
+      read -r ahead behind < <(GIT_OPTIONAL_LOCKS=0 git -C "$dir" rev-list --left-right --count "HEAD...$ref" 2>/dev/null)
+      # Only pushes missing: keep the remote closest to the local commit
+      if [ "${behind:-1}" -eq 0 ]; then
+        case $best in
+          up*) [ "$ahead" -lt "${best#up}" ] && best="up$ahead" ;;
+          *) best="up$ahead" ;;
+        esac
+      elif [ "${ahead:-1}" -eq 0 ] && [ -z "$best" ]; then
+        best="down$behind"
+      fi
     done
-    printf '\033[91m✗\033[0m'
+    case $best in
+      up*) printf '[93m↑%s[0m' "${best#up}" ;;
+      down*) printf '[96m↓%s[0m' "${best#down}" ;;
+      *) printf '[91m✗[0m' ;;
+    esac
   }
   [ -n "$gh_url" ] && hosts="$(link "$gh_url" "🐱") $(host_state 'github\.com')"
   [ -n "$gl_url" ] && hosts="${hosts:+$hosts }$(link "$gl_url" "🦊") $(host_state 'gitlab\.com')"
