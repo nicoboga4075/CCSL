@@ -479,32 +479,28 @@ if [ -n "$branch" ]; then
   web() { printf '%s\n' "$remotes" | grep -m1 "$1" | sed -E 's#^git@([^:]+):#https://\1/#; s#^ssh://git@#https://#; s#\.git$##'; }
   gh_url=$(web 'github\.com'); gl_url=$(web 'gitlab\.com')
   head_sha=$(GIT_OPTIONAL_LOCKS=0 git -C "$dir" rev-parse HEAD 2>/dev/null)
-  # Per host, the best state among the remotes that fetch from or push to it (origin pushes to both hosts, github and gitlab one each), at their last fetch or push: green ✓ when one has the local commit, yellow ↑N when the host is only N local commits behind (they are not pushed yet, what it has is fine), cyan ↓N when the local branch is N commits behind it, red ✗ when the two diverged or the host has no such branch; then a tab and the commit the host has, whose CI follows
+  # Per host, the best state among the remotes that fetch from or push to it (origin pushes to both hosts, github and gitlab one each), at their last fetch or push, then a tab and the commit the host has: ok when one has the local commit, up N when the host is only N local commits behind (not pushed yet), down N when the local branch is N commits behind it, none when the two diverged or the host has no such branch
   host_state() {
     local r ref best="" best_ref="" ahead behind
     for r in $(GIT_OPTIONAL_LOCKS=0 git -C "$dir" remote -v 2>/dev/null | awk -v h="$1" '$2 ~ h { print $1 }' | sort -u); do
       ref=$(GIT_OPTIONAL_LOCKS=0 git -C "$dir" rev-parse -q --verify "refs/remotes/$r/$branch" 2>/dev/null) || continue
-      [ "$ref" = "$head_sha" ] && { printf '\033[92m✓\033[0m\t%s' "$ref"; return; }
+      [ "$ref" = "$head_sha" ] && { printf 'ok\t%s' "$ref"; return; }
       read -r ahead behind < <(GIT_OPTIONAL_LOCKS=0 git -C "$dir" rev-list --left-right --count "HEAD...$ref" 2>/dev/null)
       # Only pushes missing: keep the remote closest to the local commit
       if [ "${behind:-1}" -eq 0 ]; then
         case $best in
-          up*) [ "$ahead" -lt "${best#up}" ] && { best="up$ahead"; best_ref=$ref; } ;;
-          *) best="up$ahead"; best_ref=$ref ;;
+          up*) [ "$ahead" -lt "${best#up }" ] && { best="up $ahead"; best_ref=$ref; } ;;
+          *) best="up $ahead"; best_ref=$ref ;;
         esac
       elif [ "${ahead:-1}" -eq 0 ] && [ -z "$best" ]; then
-        best="down$behind"; best_ref=$ref
+        best="down $behind"; best_ref=$ref
       fi
     done
-    case $best in
-      up*) printf '\033[93m↑%s\033[0m\t%s' "${best#up}" "$best_ref" ;;
-      down*) printf '\033[96m↓%s\033[0m\t%s' "${best#down}" "$best_ref" ;;
-      *) printf '\033[91m✗\033[0m\t' ;;
-    esac
+    printf '%s\t%s' "${best:-none}" "$best_ref"
   }
-  # CI of the commit a host has, linked to its checks or its pipeline: green ✓ passed, red ✗ failed, yellow ⏳ while it runs, nothing when the host ran none; GitHub from the check runs of the commit (gh), GitLab from the last pipeline of the commit (public API); cached per commit, a finished result kept for good, a running one read again in the background after a minute
+  # CI of the commit a host has: passed, failed, running, or none when the host ran none; GitHub from the check runs of the commit (gh), GitLab from the last pipeline of the commit (public API); cached per commit, a finished result kept for good, a running one read again in the background after a minute
   ci_state() {
-    local host=$1 url=$2 sha=$3 file st link_url
+    local host=$1 url=$2 sha=$3 file st
     [ -n "$sha" ] || return
     file="$HOME/.claude/cache/statusline-ci-$host-$sha"
     if [ ! -f "$file" ] || { ! grep -qE '^(passed|failed)' "$file" && [ -n "$(find "$file" -mmin +1 2>/dev/null)" ]; }; then
@@ -512,29 +508,36 @@ if [ -n "$branch" ]; then
       (
         case $host in
           github)
-            st=$(gh api "repos/${url#https://github.com/}/commits/$sha/check-runs?per_page=100" --jq 'if (.check_runs | length) == 0 then "none" elif any(.check_runs[]; .status != "completed") then "running" elif any(.check_runs[]; .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled" or .conclusion == "action_required" or .conclusion == "startup_failure") then "failed" else "passed" end' 2>/dev/null)
-            link_url="$url/commit/$sha/checks" ;;
+            st=$(gh api "repos/${url#https://github.com/}/commits/$sha/check-runs?per_page=100" --jq 'if (.check_runs | length) == 0 then "none" elif any(.check_runs[]; .status != "completed") then "running" elif any(.check_runs[]; .conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled" or .conclusion == "action_required" or .conclusion == "startup_failure") then "failed" else "passed" end' 2>/dev/null) ;;
           gitlab)
             local enc; enc=$(printf '%s' "${url#https://gitlab.com/}" | sed 's#/#%2F#g')
-            read -r st link_url < <(curl -sf -m 10 "https://gitlab.com/api/v4/projects/$enc/pipelines?sha=$sha&per_page=1" | jq -r '.[0] | if . == null then "none" else "\(.status) \(.web_url)" end' 2>/dev/null)
-            case $st in success) st=passed ;; failed|canceled) st=failed ;; running|pending|created|preparing|waiting_for_resource|scheduled) st=running ;; ""|none) st=none ;; *) ;; esac ;;
+            st=$(curl -sf -m 10 "https://gitlab.com/api/v4/projects/$enc/pipelines?sha=$sha&per_page=1" | jq -r '.[0].status // "none"' 2>/dev/null)
+            case $st in success) st=passed ;; failed|canceled) st=failed ;; running|pending|created|preparing|waiting_for_resource|scheduled) st=running ;; "") ;; *) st=none ;; esac ;;
         esac
         # Nothing written when the host could not be reached, so the next refresh tries again
-        [ -n "$st" ] && printf '%s\t%s\n' "$st" "$link_url" > "$file.tmp" && mv "$file.tmp" "$file"
+        [ -n "$st" ] && printf '%s\n' "$st" > "$file.tmp" && mv "$file.tmp" "$file"
       ) >/dev/null 2>&1 &
     fi
-    [ -f "$file" ] && IFS=$'\t' read -r st link_url < "$file"
-    case $st in
-      passed) printf ' %s' "$(link "$link_url" "$(printf '\033[92mCI ✓\033[0m')")" ;;
-      failed) printf ' %s' "$(link "$link_url" "$(printf '\033[91mCI ✗\033[0m')")" ;;
-      running) printf ' %s' "$(link "$link_url" "$(printf '\033[93mCI ⏳\033[0m')")" ;;
-      skipped|manual) printf ' %s' "$(link "$link_url" "$(printf '\033[38;2;140;140;140mCI %s\033[0m' "$st")")" ;;
-    esac
+    [ -f "$file" ] && read -r st < "$file"
+    printf '%s' "$st"
   }
-  # Each host: its icon, the sync of its commit, then the CI of that commit
+  # Each host: its icon, the only link, to the repository there, then one mark: up to date, green ✓ when its CI passed (or it ran none), red ✗ when it failed, yellow ⏳ while it runs; behind, the commits left to push (yellow ↑N) or to pull (cyan ↓N) before the mark of the CI of what the host has; diverged or no branch there, red ✗ alone
   host_field() {
-    local state; state=$(host_state "$2")
-    printf '%s %s%s' "$(link "$3" "$4")" "${state%%$'\t'*}" "$(ci_state "$1" "$3" "${state#*$'\t'}")"
+    local state sync sha ci mark
+    state=$(host_state "$2"); sync=${state%%$'\t'*}; sha=${state#*$'\t'}
+    ci=$(ci_state "$1" "$3" "$sha")
+    case $ci in
+      failed) mark=$(printf '\033[91m✗\033[0m') ;;
+      running) mark=$(printf '\033[93m⏳\033[0m') ;;
+      *) mark=$(printf '\033[92m✓\033[0m') ;;
+    esac
+    case $sync in
+      ok) ;;
+      up*) mark="$(printf '\033[93m↑%s\033[0m' "${sync#up }")$mark" ;;
+      down*) mark="$(printf '\033[96m↓%s\033[0m' "${sync#down }")$mark" ;;
+      *) mark=$(printf '\033[91m✗\033[0m') ;;
+    esac
+    printf '%s %s' "$(link "$3" "$4")" "$mark"
   }
   [ -n "$gh_url" ] && hosts=$(host_field github 'github\.com' "$gh_url" "🐱")
   [ -n "$gl_url" ] && hosts="${hosts:+$hosts }$(host_field gitlab 'gitlab\.com' "$gl_url" "🦊")"
