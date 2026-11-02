@@ -603,16 +603,26 @@ for f in README.md SECURITY.md CHANGELOG.md CONTRIBUTING.md; do
   else case $f in SECURITY.md|CONTRIBUTING.md) doc="${doc:+$doc, }$(printf '\033[2m%s\033[0m' "$f")" ;; esac; fi
 done
 [ -n "$doc" ] && add "📝 doc: $doc"
-# Test frameworks of the project after the docs, grouped by type, unit then end-to-end: the JavaScript ones from the dependencies of package.json (one jq call), Robot Framework from a .robot file and pytest from its config at the root; each name in white, linked to its config file (at the root or in tests/), or to the folder of the first .robot file
-if [ -n "$proj" ]; then
-  t_unit=""; t_e2e=""
+# Test frameworks of the project after the docs, grouped by type, unit, integration then end-to-end: the JavaScript ones from the dependencies of package.json (one jq call), Robot Framework from a .robot file and pytest from its config at the root; each name in white, linked to its config file (at the root or in tests/), or to the folder of the first .robot file
+# Cached per project, since the file searches take about 2 s under OneDrive: worked out again when the cache is over an hour old or package.json is newer
+t_field=""
+t_file=""
+[ -n "$proj" ] && t_file="$HOME/.claude/cache/statusline-tests-$(printf '%s' "$proj" | sed 's/[^A-Za-z0-9]/-/g')"
+if [ -n "$t_file" ] && [ -f "$t_file" ] && [ -z "$(find "$t_file" -mmin +60 2>/dev/null)" ] && ! [ "$proj/package.json" -nt "$t_file" ]; then
+  t_field=$(cat "$t_file")
+elif [ -n "$proj" ]; then
+  t_unit=""; t_int=""; t_e2e=""
   # Config file of a framework from its base name, at the root first, empty when there is none
   t_cfg() { local f; for f in "$proj"/$1* "$proj"/tests/$1*; do [ -f "$f" ] && { printf '%s' "$f"; return; }; done; }
   # Append a framework, linked to its config, to the list of its type
   t_add() {
     local c item; c=$(t_cfg "$3")
     item=$(link "${c:+$(file_url "$c")}" "$(white "$1")")
-    if [ "$2" = unit ]; then t_unit="${t_unit:+$t_unit, }$item"; else t_e2e="${t_e2e:+$t_e2e, }$item"; fi
+    case $2 in
+      unit) t_unit="${t_unit:+$t_unit, }$item" ;;
+      int) t_int="${t_int:+$t_int, }$item" ;;
+      *) t_e2e="${t_e2e:+$t_e2e, }$item" ;;
+    esac
   }
   t_deps=""
   [ -f "$proj/package.json" ] && t_deps=" $(jq -r '(.dependencies // {}) + (.devDependencies // {}) | keys | join(" ")' "$proj/package.json" 2>/dev/null | tr -d '\r') "
@@ -622,18 +632,28 @@ if [ -n "$proj" ]; then
   case $t_deps in *" jasmine "*) t_add Jasmine unit jasmine.json ;; esac
   case $t_deps in *" ava "*) t_add AVA unit ava.config ;; esac
   { [ -f "$proj/pytest.ini" ] || [ -f "$proj/conftest.py" ]; } && t_add pytest unit pytest.ini
-  case $t_deps in *" @playwright/test "*|*" playwright "*) t_add Playwright e2e playwright.config ;; esac
+  # Integration libraries, which run under the unit runner: Supertest (HTTP handlers), Testcontainers (real services in containers), MSW (mocked network)
+  case $t_deps in *" supertest "*) t_add Supertest int supertest ;; esac
+  case $t_deps in *" testcontainers "*) t_add Testcontainers int testcontainers ;; esac
+  case $t_deps in *" msw "*) t_add MSW int msw ;; esac
+  # Playwright is end-to-end; when its browser specs are named *.browser.spec.*, the other specs of their folder run in Node without a browser (the built site, whole scripts), so Playwright counts as integration too
+  case $t_deps in *" @playwright/test "*|*" playwright "*)
+    t_pw=$(find "$proj" -maxdepth 3 -path "$proj/node_modules" -prune -o -name '*.browser.spec.*' -print -quit 2>/dev/null)
+    [ -n "$t_pw" ] && [ -n "$(find "${t_pw%/*}" -maxdepth 1 -name '*.spec.*' ! -name '*.browser.spec.*' -print -quit 2>/dev/null)" ] && t_add Playwright int playwright.config
+    t_add Playwright e2e playwright.config ;;
+  esac
   case $t_deps in *" cypress "*) t_add Cypress e2e cypress.config ;; esac
   case $t_deps in *" webdriverio "*|*" @wdio/cli "*) t_add WebdriverIO e2e wdio.conf ;; esac
   # Robot Framework from the first .robot file within three levels, node_modules left out, linked to its folder
   t_robot=$(find "$proj" -maxdepth 3 -path "$proj/node_modules" -prune -o -name '*.robot' -print -quit 2>/dev/null)
   [ -n "$t_robot" ] && t_e2e="${t_e2e:+$t_e2e, }$(link "$(file_url "${t_robot%/*}")" "$(white "Robot Framework")")"
   # Each type in light grey before its frameworks, joined by a middle dot
-  t_field=""
   [ -n "$t_unit" ] && t_field="$(printf '\033[38;2;140;140;140munit:\033[0m') $t_unit"
+  [ -n "$t_int" ] && t_field="${t_field:+$t_field · }$(printf '\033[38;2;140;140;140mintegration:\033[0m') $t_int"
   [ -n "$t_e2e" ] && t_field="${t_field:+$t_field · }$(printf '\033[38;2;140;140;140me2e:\033[0m') $t_e2e"
-  [ -n "$t_field" ] && add "🧪 tests: $t_field"
+  mkdir -p "$HOME/.claude/cache"; printf '%s' "$t_field" > "$t_file"
 fi
+[ -n "$t_field" ] && add "🧪 tests: $t_field"
 newline
 
 # Line 5: context, compaction and prompt cache
