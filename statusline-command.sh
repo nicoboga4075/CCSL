@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Status line: model (plan), fast mode, folder, git branch with its sync with the upstream, CLAUDE.md, AGENTS.md, MEMORY.md sizes, README.md, SECURITY.md, CHANGELOG.md and CONTRIBUTING.md, pull request, context usage and tokens, prompt cache, thinking, effort, output style, rate limits with reset times, session duration and start, SonarCloud status, GitLab Runner state and version
+# Status line: model (plan), fast mode, folder, git branch with its sync with the upstream, CLAUDE.md, AGENTS.md, MEMORY.md sizes, README.md, SECURITY.md, CHANGELOG.md and CONTRIBUTING.md, test frameworks by type, pull request, context usage and tokens, prompt cache, thinking, effort, output style, rate limits with reset times, session duration and start, SonarCloud status, GitLab Runner state and version
 input=$(cat)
 
 # Every field in one jq call (each jq start costs about 80 ms on Windows), as shell-quoted assignments; null and absent fields give empty strings, false stays false
@@ -589,7 +589,7 @@ done
 [ -n "$pr" ] && add "$pr"
 newline
 
-# Line 4: Claude Code instruction files and the auto memory under harness:, the project documentation under doc:
+# Line 4: Claude Code instruction files and the auto memory under harness:, the project documentation under doc:, the test frameworks under tests:
 # CLAUDE.md, AGENTS.md and MEMORY.md separated by a comma, as one harness: field
 harness="$claude_md"
 [ -n "$agents_md" ] && harness="${harness:+$harness, }$agents_md"
@@ -603,6 +603,37 @@ for f in README.md SECURITY.md CHANGELOG.md CONTRIBUTING.md; do
   else case $f in SECURITY.md|CONTRIBUTING.md) doc="${doc:+$doc, }$(printf '\033[2m%s\033[0m' "$f")" ;; esac; fi
 done
 [ -n "$doc" ] && add "📝 doc: $doc"
+# Test frameworks of the project after the docs, grouped by type, unit then end-to-end: the JavaScript ones from the dependencies of package.json (one jq call), Robot Framework from a .robot file and pytest from its config at the root; each name in white, linked to its config file (at the root or in tests/), or to the folder of the first .robot file
+if [ -n "$proj" ]; then
+  t_unit=""; t_e2e=""
+  # Config file of a framework from its base name, at the root first, empty when there is none
+  t_cfg() { local f; for f in "$proj"/$1* "$proj"/tests/$1*; do [ -f "$f" ] && { printf '%s' "$f"; return; }; done; }
+  # Append a framework, linked to its config, to the list of its type
+  t_add() {
+    local c item; c=$(t_cfg "$3")
+    item=$(link "${c:+$(file_url "$c")}" "$(white "$1")")
+    if [ "$2" = unit ]; then t_unit="${t_unit:+$t_unit, }$item"; else t_e2e="${t_e2e:+$t_e2e, }$item"; fi
+  }
+  t_deps=""
+  [ -f "$proj/package.json" ] && t_deps=" $(jq -r '(.dependencies // {}) + (.devDependencies // {}) | keys | join(" ")' "$proj/package.json" 2>/dev/null | tr -d '\r') "
+  case $t_deps in *" jest "*) t_add Jest unit jest.config ;; esac
+  case $t_deps in *" vitest "*) t_add Vitest unit vitest.config ;; esac
+  case $t_deps in *" mocha "*) t_add Mocha unit .mocharc ;; esac
+  case $t_deps in *" jasmine "*) t_add Jasmine unit jasmine.json ;; esac
+  case $t_deps in *" ava "*) t_add AVA unit ava.config ;; esac
+  { [ -f "$proj/pytest.ini" ] || [ -f "$proj/conftest.py" ]; } && t_add pytest unit pytest.ini
+  case $t_deps in *" @playwright/test "*|*" playwright "*) t_add Playwright e2e playwright.config ;; esac
+  case $t_deps in *" cypress "*) t_add Cypress e2e cypress.config ;; esac
+  case $t_deps in *" webdriverio "*|*" @wdio/cli "*) t_add WebdriverIO e2e wdio.conf ;; esac
+  # Robot Framework from the first .robot file within three levels, node_modules left out, linked to its folder
+  t_robot=$(find "$proj" -maxdepth 3 -path "$proj/node_modules" -prune -o -name '*.robot' -print -quit 2>/dev/null)
+  [ -n "$t_robot" ] && t_e2e="${t_e2e:+$t_e2e, }$(link "$(file_url "${t_robot%/*}")" "$(white "Robot Framework")")"
+  # Each type in light grey before its frameworks, joined by a middle dot
+  t_field=""
+  [ -n "$t_unit" ] && t_field="$(printf '\033[38;2;140;140;140munit:\033[0m') $t_unit"
+  [ -n "$t_e2e" ] && t_field="${t_field:+$t_field · }$(printf '\033[38;2;140;140;140me2e:\033[0m') $t_e2e"
+  [ -n "$t_field" ] && add "🧪 tests: $t_field"
+fi
 newline
 
 # Line 5: context, compaction and prompt cache

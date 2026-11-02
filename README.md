@@ -2,7 +2,7 @@
 
 A status line for [Claude Code](https://claude.com/claude-code), written in Bash and tuned for Git Bash on Windows.
 
-It shows, on several lines: the model and its plan, fast mode, the folder, the git branch and its sync with the upstream, the sizes of `CLAUDE.md`, `AGENTS.md` and `MEMORY.md`, the project docs (`README.md`, `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`), the pull request, the context usage and tokens, the prompt cache, thinking, effort and output style, the rate limits with their reset times, the session duration, then for the project: Netlify, SonarCloud (quality gate, ratings, coverage, duplication, lines, bugs, vulnerabilities, code smells, technical debt), Snyk, `npm audit`, the versions of the toolchain and the GitLab Runner.
+It shows, on several lines: the model and its plan, fast mode, the folder, the git branch and its sync with the upstream, the sizes of `CLAUDE.md`, `AGENTS.md` and `MEMORY.md`, the project docs (`README.md`, `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`), the test frameworks by type (unit, end-to-end), the pull request, the context usage and tokens, the prompt cache, thinking, effort and output style, the rate limits with their reset times, the session duration, then for the project: Netlify, SonarCloud (quality gate, ratings, coverage, duplication, lines, bugs, vulnerabilities, code smells, technical debt), Snyk, `npm audit`, the versions of the toolchain and the GitLab Runner.
 
 ## Requirements
 
