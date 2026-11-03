@@ -603,7 +603,7 @@ for f in README.md SECURITY.md CHANGELOG.md CONTRIBUTING.md; do
   else case $f in SECURITY.md|CONTRIBUTING.md) doc="${doc:+$doc, }$(printf '\033[2m%s\033[0m' "$f")" ;; esac; fi
 done
 [ -n "$doc" ] && add "📝 doc: $doc"
-# Test frameworks of the project after the docs, grouped by type, unit, integration then end-to-end: the JavaScript ones from the dependencies of package.json (one jq call), Robot Framework from a .robot file and pytest from its config at the root; each name in white, linked to its config file (at the root or in tests/), or to the folder of the first .robot file
+# Test frameworks of the project after the docs, grouped by type, unit, integration, end-to-end then acceptance: the JavaScript ones from the dependencies of package.json (one jq call), Robot Framework from a .robot file, pytest from its config at the root and behave from its features/environment.py; each name in white, linked to its config file (at the root or in tests/), or to the folder of the first .robot file
 # Cached per project, since the file searches take about 2 s under OneDrive: worked out again when the cache is over an hour old or package.json is newer
 t_field=""
 t_file=""
@@ -611,7 +611,7 @@ t_file=""
 if [ -n "$t_file" ] && [ -f "$t_file" ] && [ -z "$(find "$t_file" -mmin +60 2>/dev/null)" ] && ! [ "$proj/package.json" -nt "$t_file" ]; then
   t_field=$(cat "$t_file")
 elif [ -n "$proj" ]; then
-  t_unit=""; t_int=""; t_e2e=""
+  t_unit=""; t_int=""; t_e2e=""; t_acc=""
   # Config file of a framework from its base name, at the root first, empty when there is none
   t_cfg() { local f; for f in "$proj"/$1* "$proj"/tests/$1*; do [ -f "$f" ] && { printf '%s' "$f"; return; }; done; }
   # Append a framework, linked to its config, to the list of its type
@@ -621,6 +621,7 @@ elif [ -n "$proj" ]; then
     case $2 in
       unit) t_unit="${t_unit:+$t_unit, }$item" ;;
       int) t_int="${t_int:+$t_int, }$item" ;;
+      acc) t_acc="${t_acc:+$t_acc, }$item" ;;
       *) t_e2e="${t_e2e:+$t_e2e, }$item" ;;
     esac
   }
@@ -646,11 +647,20 @@ elif [ -n "$proj" ]; then
   case $t_deps in *" webdriverio "*|*" @wdio/cli "*) t_add WebdriverIO e2e wdio.conf ;; esac
   # Robot Framework from the first .robot file within three levels, node_modules left out, linked to its folder
   t_robot=$(find "$proj" -maxdepth 3 -path "$proj/node_modules" -prune -o -name '*.robot' -print -quit 2>/dev/null)
-  [ -n "$t_robot" ] && t_e2e="${t_e2e:+$t_e2e, }$(link "$(file_url "${t_robot%/*}")" "$(white "Robot Framework")")"
+  # It drives the site end to end and is built for acceptance tests (keyword-driven, ATDD), so it counts as both, like Playwright as integration and end-to-end
+  if [ -n "$t_robot" ]; then
+    t_rf=$(link "$(file_url "${t_robot%/*}")" "$(white "Robot Framework")")
+    t_e2e="${t_e2e:+$t_e2e, }$t_rf"
+    t_acc="${t_acc:+$t_acc, }$t_rf"
+  fi
+  # Acceptance frameworks written in Gherkin: Cucumber from package.json, behave from its features/environment.py
+  case $t_deps in *" @cucumber/cucumber "*) t_add Cucumber acc cucumber ;; esac
+  [ -f "$proj/features/environment.py" ] && t_add behave acc features/environment.py
   # Each type in light grey before its frameworks, joined by a middle dot
   [ -n "$t_unit" ] && t_field="$(printf '\033[38;2;140;140;140munit:\033[0m') $t_unit"
   [ -n "$t_int" ] && t_field="${t_field:+$t_field · }$(printf '\033[38;2;140;140;140mintegration:\033[0m') $t_int"
   [ -n "$t_e2e" ] && t_field="${t_field:+$t_field · }$(printf '\033[38;2;140;140;140me2e:\033[0m') $t_e2e"
+  [ -n "$t_acc" ] && t_field="${t_field:+$t_field · }$(printf '\033[38;2;140;140;140macceptance:\033[0m') $t_acc"
   mkdir -p "$HOME/.claude/cache"; printf '%s' "$t_field" > "$t_file"
 fi
 [ -n "$t_field" ] && add "🧪 tests: $t_field"
