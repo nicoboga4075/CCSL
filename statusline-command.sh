@@ -221,13 +221,17 @@ if [ -n "$site_id" ]; then
       tok=$(jq -r '.userId as $u | .users[$u].auth.token // empty' "$cfg" 2>/dev/null)
       [ -n "$tok" ] || exit 0
       api="https://api.netlify.com/api/v1/sites/$site_id"
-      site=$(curl -sf -m 10 -H "Authorization: Bearer $tok" "$api") || exit 0
-      deploys=$(curl -sf -m 10 -H "Authorization: Bearer $tok" "$api/deploys?per_page=10") || exit 0
+      # The answers go to files read with --slurpfile, never on the jq command line: the deploys alone pass 24 KB, and Windows refuses a command line over about 32 KB (Argument list too long), which left the cache stale
+      tmp=$(mktemp -d) || exit 0
+      trap 'rm -rf "$tmp"' EXIT
+      curl -sf -m 10 -H "Authorization: Bearer $tok" -o "$tmp/site" "$api" || exit 0
+      curl -sf -m 10 -H "Authorization: Bearer $tok" -o "$tmp/deploys" "$api/deploys?per_page=10" || exit 0
       # Team accounts, for the plan (type_name) of the one that owns the site; an empty list when the call fails
-      accounts=$(curl -sf -m 10 -H "Authorization: Bearer $tok" "https://api.netlify.com/api/v1/accounts") || accounts="[]"
+      curl -sf -m 10 -H "Authorization: Bearer $tok" -o "$tmp/accounts" "https://api.netlify.com/api/v1/accounts" || echo "[]" > "$tmp/accounts"
       # Latest production deploy, so branch and pull request previews never stand for the site, and the published one with its lock; only the fields shown, so no deploy secret such as skew_protection_token lands in the cache, written to a temporary file then moved so a reader never sees half a file
-      jq -n --argjson s "$site" --argjson d "$deploys" --argjson a "$accounts" '
+      jq -n --slurpfile s "$tmp/site" --slurpfile d "$tmp/deploys" --slurpfile a "$tmp/accounts" '
         def pick: { id, state, commit: ((.commit_ref // "")[0:7]), time: (.published_at // .created_at) };
+        $s[0] as $s | $d[0] as $d | $a[0] as $a |
         { admin_url: $s.admin_url, site_url: ($s.ssl_url // $s.url),
           plan: ([$a[] | select(.slug == $s.account_slug) | .type_name][0] // null),
           last: ([$d[] | select(.context == "production")][0] // null | if . then pick else null end),
