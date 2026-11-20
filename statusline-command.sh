@@ -830,11 +830,11 @@ if [ -n "$proj" ] && [ -f "$proj/package.json" ] && grep -qi 'snyk' "$proj/packa
       [ -n "$org_id" ] || exit 0
       counts=""
       for pid in $snyk_projects; do
-        # Open issues of one project, following the pages of 100
+        # Open issues of one project, following the pages of 100; the API keeps an ignored issue open (attributes.ignored), so those are left out, as on the project page
         n=0; next="/rest/orgs/$org_id/issues?$v&scan_item.type=project&scan_item.id=$pid&status=open&limit=100"
         while [ -n "$next" ]; do
           page=$(curl -sf -m 10 -H "$hdr" "https://api.snyk.io$next") || exit 0
-          n=$(( n + $(printf '%s' "$page" | jq '.data | length') ))
+          n=$(( n + $(printf '%s' "$page" | jq '[.data[] | select(.attributes.ignored != true)] | length') ))
           next=$(printf '%s' "$page" | jq -r '.links.next // empty')
         done
         counts="${counts:+$counts }$n"
