@@ -2,11 +2,11 @@
 
 A status line for [Claude Code](https://claude.com/claude-code), written in Bash and tuned for Git Bash on Windows.
 
-It shows, on several lines: the model and its plan, fast mode, the folder, the git branch and its sync with the upstream, the counts of branches, tags, releases, open pull requests and open issues on GitHub, the sizes of `CLAUDE.md`, `AGENTS.md` and `MEMORY.md`, the project docs (`README.md`, `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`), the test frameworks by type (unit, integration, end-to-end), the pull request, the context usage and tokens, the prompt cache, thinking, effort and output style, the rate limits with their reset times, the session duration, then for the project: Netlify, SonarCloud (quality gate, ratings, coverage, duplication, lines, bugs, vulnerabilities, code smells, technical debt), Snyk, `npm audit`, the versions of the toolchain and the GitLab Runner.
+It shows, on several lines: the model and its plan, fast mode, the folder, the git branch and its sync with the upstream, the counts of branches, tags, releases, open pull or merge requests and open issues on the main host only (the one the upstream branch fetches from: GitHub with `gh`, GitLab with `glab`), the sizes of `CLAUDE.md`, `AGENTS.md` and `MEMORY.md`, the project docs (`README.md`, `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`), the test frameworks by type (unit, integration, end-to-end), the pull request, the context usage and tokens, the prompt cache, thinking, effort and output style, the rate limits with their reset times, the session duration, then for the project: Netlify, SonarCloud (quality gate, ratings, coverage, duplication, lines, bugs, vulnerabilities, code smells, technical debt), Snyk, `npm audit`, the versions of the toolchain and the GitLab Runner.
 
 ## Requirements
 
-`bash`, `jq`, `git`, `curl`, `perl`; optional, each for its own field: `gh`, `glab`, `node`/`npm`, the Netlify CLI, the Snyk CLI. Slow fields (SonarCloud, Snyk, npm audit, Netlify, the GitHub counts) refresh in the background into `~/.claude/cache/`, so the status line never waits for the network.
+`bash`, `jq`, `git`, `curl`, `perl`; optional, each for its own field: `gh`, `glab`, `node`/`npm`, the Netlify CLI, the Snyk CLI. Slow fields (SonarCloud, Snyk, npm audit, Netlify, the repository counts) refresh in the background into `~/.claude/cache/`, so the status line never waits for the network.
 
 ## Install
 

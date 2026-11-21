@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Status line: model (plan), fast mode, folder, git branch with its sync with the upstream, GitHub branches, tags, releases, open pull requests and issues, CLAUDE.md, AGENTS.md, MEMORY.md sizes, README.md, SECURITY.md, CHANGELOG.md and CONTRIBUTING.md, test frameworks by type, pull request, context usage and tokens, prompt cache, thinking, effort, output style, rate limits with reset times, session duration and start, SonarCloud status, GitLab Runner state and version
+# Status line: model (plan), fast mode, folder, git branch with its sync with the upstream, branches, tags, releases, open pull or merge requests and issues of the main host (GitHub or GitLab), CLAUDE.md, AGENTS.md, MEMORY.md sizes, README.md, SECURITY.md, CHANGELOG.md and CONTRIBUTING.md, test frameworks by type, pull request, context usage and tokens, prompt cache, thinking, effort, output style, rate limits with reset times, session duration and start, SonarCloud status, GitLab Runner state and version
 input=$(cat)
 
 # Every field in one jq call (each jq start costs about 80 ms on Windows), as shell-quoted assignments; null and absent fields give empty strings, false stays false
@@ -561,27 +561,41 @@ if [ -n "$upstream" ]; then
   [ -n "$u_hash" ] && sync="$sync $(printf '\033[38;2;140;140;140m(%s, %s)\033[0m' "$(link "${repo_url:+https://gitdiagram.com/${repo_url#https://*/}}" "$u_hash")" "$(date -d "@$u_time" '+%d/%m %H:%M')")"
 fi
 [ -n "$branch" ] && add "🌿 git: $branch${sync:+ $sync}"
-# Branches, tags, releases, open pull requests and open issues of the GitHub repository the upstream branch fetches from, in one GraphQL call cached and refreshed in the background every 10 minutes so the status line never waits on the network; each count links to its page on GitHub, open pull requests in yellow when there are any
+# Branches, tags, releases, open pull or merge requests and open issues of the main host only, the one the upstream branch fetches from (a mirror pushed to is never counted): GitHub through one GraphQL call of gh, GitLab through glab (one GraphQL call for the merge requests, issues and releases, and the X-Total header of a one-item REST page for the branches and the tags, which its GraphQL doesn't count); cached and refreshed in the background every 10 minutes so the status line never waits on the network
+cnt_host=""; cnt_path=""
 case "$repo_url" in
-  https://github.com/*/*)
-    if command -v gh >/dev/null 2>&1; then
-      gh_slug=${repo_url#https://github.com/}
-      cnt_file="$HOME/.claude/cache/statusline-repo-counts-${gh_slug//\//_}"
-      if [ ! -f "$cnt_file" ] || [ -n "$(find "$cnt_file" -mmin +10 2>/dev/null)" ]; then
-        mkdir -p "$HOME/.claude/cache"
-        # Written to a temporary file then moved, so a reader never sees half a file
-        ( c=$(gh api graphql -f owner="${gh_slug%%/*}" -f name="${gh_slug#*/}" -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { branches: refs(refPrefix: "refs/heads/") { totalCount } tags: refs(refPrefix: "refs/tags/") { totalCount } releases { totalCount } pullRequests(states: OPEN) { totalCount } issues(states: OPEN) { totalCount } } }' --jq '.data.repository | "\(.branches.totalCount)\t\(.tags.totalCount)\t\(.releases.totalCount)\t\(.pullRequests.totalCount)\t\(.issues.totalCount)"' 2>/dev/null) && [ -n "$c" ] && printf '%s\n' "$c" > "$cnt_file.tmp" && mv -f "$cnt_file.tmp" "$cnt_file" ) >/dev/null 2>&1 &
-      fi
-      if [ -f "$cnt_file" ]; then
-        IFS=$'\t' read -r n_branches n_tags n_releases n_prs n_issues < "$cnt_file"
-        if [ -n "$n_issues" ]; then
-          pr_count="$n_prs PR"; [ "$n_prs" -gt 0 ] 2>/dev/null && pr_count=$(printf '\033[93m%s\033[0m' "$pr_count")
-          add "🌳 $(link "$repo_url/branches" "$n_branches branch$([ "$n_branches" = 1 ] || printf es)") · 🏷️  $(link "$repo_url/tags" "$n_tags tag$([ "$n_tags" = 1 ] || printf s)") · 🚀 $(link "$repo_url/releases" "$n_releases release$([ "$n_releases" = 1 ] || printf s)") · 🔀 $(link "$repo_url/pulls" "$pr_count") · 🐞 $(link "$repo_url/issues" "$n_issues issue$([ "$n_issues" = 1 ] || printf s)")"
-        fi
-      fi
-    fi
-    ;;
+  https://github.com/*/*) command -v gh >/dev/null 2>&1 && { cnt_host=github; cnt_path=${repo_url#https://github.com/}; } ;;
+  https://*gitlab*/*/*) command -v glab >/dev/null 2>&1 && { cnt_host=gitlab; cnt_path=${repo_url#https://*/}; } ;;
 esac
+if [ -n "$cnt_host" ]; then
+  cnt_file="$HOME/.claude/cache/statusline-repo-counts-$cnt_host-${cnt_path//\//_}"
+  if [ ! -f "$cnt_file" ] || [ -n "$(find "$cnt_file" -mmin +10 2>/dev/null)" ]; then
+    mkdir -p "$HOME/.claude/cache"
+    # One line of five counts, tab-separated (branches, tags, releases, pull or merge requests, issues), written to a temporary file then moved so a reader never sees half a file
+    (
+      if [ "$cnt_host" = github ]; then
+        c=$(gh api graphql -f owner="${cnt_path%%/*}" -f name="${cnt_path#*/}" -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { branches: refs(refPrefix: "refs/heads/") { totalCount } tags: refs(refPrefix: "refs/tags/") { totalCount } releases { totalCount } pullRequests(states: OPEN) { totalCount } issues(states: OPEN) { totalCount } } }' --jq '.data.repository | "\(.branches.totalCount)\t\(.tags.totalCount)\t\(.releases.totalCount)\t\(.pullRequests.totalCount)\t\(.issues.totalCount)"' 2>/dev/null)
+      else
+        gl_host=${repo_url#https://}; gl_host=${gl_host%%/*}
+        # X-Total of a one-item page: the count without the list, which GitLab leaves out past 10,000 items
+        gl_total() { glab api --hostname "$gl_host" -i "projects/${cnt_path//\//%2F}/repository/$1?per_page=1" 2>/dev/null | tr -d '\r' | sed -n 's/^[Xx]-[Tt]otal: *//p' | head -1; }
+        nb=$(gl_total branches); nt=$(gl_total tags)
+        rest=$(glab api --hostname "$gl_host" graphql -f fullPath="$cnt_path" -f query='query($fullPath: ID!) { project(fullPath: $fullPath) { releases { count } mergeRequests(state: opened) { count } issues(state: opened) { count } } }' 2>/dev/null | jq -r '.data.project | select(. != null) | "\(.releases.count)\t\(.mergeRequests.count)\t\(.issues.count)"')
+        [ -n "$nb" ] && [ -n "$nt" ] && [ -n "$rest" ] && c="$nb	$nt	$rest"
+      fi
+      [ -n "$c" ] && printf '%s\n' "$c" > "$cnt_file.tmp" && mv -f "$cnt_file.tmp" "$cnt_file"
+    ) >/dev/null 2>&1 &
+  fi
+  if [ -f "$cnt_file" ]; then
+    IFS=$'\t' read -r n_branches n_tags n_releases n_prs n_issues < "$cnt_file"
+    if [ -n "$n_issues" ]; then
+      # Pages of each count on its host (GitLab puts them under /-/), pull requests named merge requests (MR) on GitLab, in yellow when any is open
+      if [ "$cnt_host" = github ]; then p=""; pr_page=pulls; pr_name=PR; else p=/-; pr_page=merge_requests; pr_name=MR; fi
+      pr_count="$n_prs $pr_name"; [ "$n_prs" -gt 0 ] 2>/dev/null && pr_count=$(printf '\033[93m%s\033[0m' "$pr_count")
+      add "🌳 $(link "$repo_url$p/branches" "$n_branches branch$([ "$n_branches" = 1 ] || printf es)") · 🏷️  $(link "$repo_url$p/tags" "$n_tags tag$([ "$n_tags" = 1 ] || printf s)") · 🚀 $(link "$repo_url$p/releases" "$n_releases release$([ "$n_releases" = 1 ] || printf s)") · 🔀 $(link "$repo_url$p/$pr_page" "$pr_count") · 🐞 $(link "$repo_url$p/issues" "$n_issues issue$([ "$n_issues" = 1 ] || printf s)")"
+    fi
+  fi
+fi
 # License file at the project root after the branch, linked to the file, under its own name (LICENSE, LICENSE.md or LICENSE.txt), then its type in white between brackets
 for f in LICENSE LICENSE.md LICENSE.txt; do
   if [ -n "$proj" ] && [ -f "$proj/$f" ]; then
