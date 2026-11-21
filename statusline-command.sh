@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Status line: model (plan), fast mode, folder, git branch with its sync with the upstream, CLAUDE.md, AGENTS.md, MEMORY.md sizes, README.md, SECURITY.md, CHANGELOG.md and CONTRIBUTING.md, test frameworks by type, pull request, context usage and tokens, prompt cache, thinking, effort, output style, rate limits with reset times, session duration and start, SonarCloud status, GitLab Runner state and version
+# Status line: model (plan), fast mode, folder, git branch with its sync with the upstream, GitHub branches, open pull requests and issues, CLAUDE.md, AGENTS.md, MEMORY.md sizes, README.md, SECURITY.md, CHANGELOG.md and CONTRIBUTING.md, test frameworks by type, pull request, context usage and tokens, prompt cache, thinking, effort, output style, rate limits with reset times, session duration and start, SonarCloud status, GitLab Runner state and version
 input=$(cat)
 
 # Every field in one jq call (each jq start costs about 80 ms on Windows), as shell-quoted assignments; null and absent fields give empty strings, false stays false
@@ -561,6 +561,27 @@ if [ -n "$upstream" ]; then
   [ -n "$u_hash" ] && sync="$sync $(printf '\033[38;2;140;140;140m(%s, %s)\033[0m' "$(link "${repo_url:+https://gitdiagram.com/${repo_url#https://*/}}" "$u_hash")" "$(date -d "@$u_time" '+%d/%m %H:%M')")"
 fi
 [ -n "$branch" ] && add "🌿 git: $branch${sync:+ $sync}"
+# Branches, open pull requests and open issues of the GitHub repository the upstream branch fetches from, in one GraphQL call cached and refreshed in the background every 10 minutes so the status line never waits on the network; each count links to its page on GitHub, open pull requests in yellow when there are any
+case "$repo_url" in
+  https://github.com/*/*)
+    if command -v gh >/dev/null 2>&1; then
+      gh_slug=${repo_url#https://github.com/}
+      cnt_file="$HOME/.claude/cache/statusline-counts-${gh_slug//\//_}"
+      if [ ! -f "$cnt_file" ] || [ -n "$(find "$cnt_file" -mmin +10 2>/dev/null)" ]; then
+        mkdir -p "$HOME/.claude/cache"
+        # Written to a temporary file then moved, so a reader never sees half a file
+        ( c=$(gh api graphql -f owner="${gh_slug%%/*}" -f name="${gh_slug#*/}" -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { refs(refPrefix: "refs/heads/") { totalCount } pullRequests(states: OPEN) { totalCount } issues(states: OPEN) { totalCount } } }' --jq '.data.repository | "\(.refs.totalCount)\t\(.pullRequests.totalCount)\t\(.issues.totalCount)"' 2>/dev/null) && [ -n "$c" ] && printf '%s\n' "$c" > "$cnt_file.tmp" && mv -f "$cnt_file.tmp" "$cnt_file" ) >/dev/null 2>&1 &
+      fi
+      if [ -f "$cnt_file" ]; then
+        IFS=$'\t' read -r n_branches n_prs n_issues < "$cnt_file"
+        if [ -n "$n_issues" ]; then
+          pr_count="$n_prs PR"; [ "$n_prs" -gt 0 ] 2>/dev/null && pr_count=$(printf '\033[93m%s\033[0m' "$pr_count")
+          add "🌳 $(link "$repo_url/branches" "$n_branches branch$([ "$n_branches" = 1 ] || printf es)") · 🔀 $(link "$repo_url/pulls" "$pr_count") · 🐞 $(link "$repo_url/issues" "$n_issues issue$([ "$n_issues" = 1 ] || printf s)")"
+        fi
+      fi
+    fi
+    ;;
+esac
 # License file at the project root after the branch, linked to the file, under its own name (LICENSE, LICENSE.md or LICENSE.txt), then its type in white between brackets
 for f in LICENSE LICENSE.md LICENSE.txt; do
   if [ -n "$proj" ] && [ -f "$proj/$f" ]; then
