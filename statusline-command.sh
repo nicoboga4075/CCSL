@@ -592,7 +592,9 @@ if [ -n "$cnt_host" ]; then
       # Pages of each count on its host (GitLab puts them under /-/), pull requests named merge requests (MR) on GitLab, in yellow when any is open
       if [ "$cnt_host" = github ]; then p=""; pr_page=pulls; pr_name=PR; else p=/-; pr_page=merge_requests; pr_name=MR; fi
       pr_count="$n_prs $pr_name"; [ "$n_prs" -gt 0 ] 2>/dev/null && pr_count=$(printf '\033[93m%s\033[0m' "$pr_count")
-      add "🌳 $(link "$repo_url$p/branches" "$n_branches branch$([ "$n_branches" = 1 ] || printf es)") · 🏷️  $(link "$repo_url$p/tags" "$n_tags tag$([ "$n_tags" = 1 ] || printf s)") · 🚀 $(link "$repo_url$p/releases" "$n_releases release$([ "$n_releases" = 1 ] || printf s)") · 🔀 $(link "$repo_url$p/$pr_page" "$pr_count") · 🐞 $(link "$repo_url$p/issues" "$n_issues issue$([ "$n_issues" = 1 ] || printf s)")"
+      # Open issues coloured like the SonarCloud bugs: green at 0, red otherwise
+      issue_count="$n_issues issue$([ "$n_issues" = 1 ] || printf s)"; if [ "$n_issues" = 0 ]; then issue_count=$(printf '\033[92m%s\033[0m' "$issue_count"); else issue_count=$(printf '\033[91m%s\033[0m' "$issue_count"); fi
+      add "🌳 $(link "$repo_url$p/branches" "$n_branches branch$([ "$n_branches" = 1 ] || printf es)") · 🏷️  $(link "$repo_url$p/tags" "$n_tags tag$([ "$n_tags" = 1 ] || printf s)") · 🚀 $(link "$repo_url$p/releases" "$n_releases release$([ "$n_releases" = 1 ] || printf s)") · 🔀 $(link "$repo_url$p/$pr_page" "$pr_count") · 🐞 $(link "$repo_url$p/issues" "$issue_count")"
     fi
   fi
 fi
