@@ -502,12 +502,13 @@ if [ -n "$branch" ]; then
     done
     printf '%s\t%s' "${best:-none}" "$best_ref"
   }
-  # CI of the commit a host has: passed, failed, running, or none when the host ran none; GitHub from the check runs of the commit (gh), GitLab from the last pipeline of the commit (public API); cached per commit, a finished result kept for good, a running one read again in the background after a minute
+  # CI of the commit a host has: passed, failed, running, or none when the host ran none; GitHub from the check runs of the commit (gh), GitLab from the last pipeline of the commit (public API); cached per commit, a passed result kept for good, a failed one read again in the background every 10 minutes (a failed job rerun can pass) and a running one after a minute
   ci_state() {
-    local host=$1 url=$2 sha=$3 file st
+    local host=$1 url=$2 sha=$3 file st age=1
     [ -n "$sha" ] || return
     file="$HOME/.claude/cache/statusline-ci-$host-$sha"
-    if [ ! -f "$file" ] || { ! grep -qE '^(passed|failed)' "$file" && [ -n "$(find "$file" -mmin +1 2>/dev/null)" ]; }; then
+    grep -q '^failed' "$file" 2>/dev/null && age=10
+    if [ ! -f "$file" ] || { ! grep -q '^passed' "$file" && [ -n "$(find "$file" -mmin +$age 2>/dev/null)" ]; }; then
       mkdir -p "$HOME/.claude/cache"
       (
         case $host in
